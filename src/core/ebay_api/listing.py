@@ -1,6 +1,7 @@
 import requests
 import json
 import logging
+import pandas as pd
 from core.config import load_config
 from core.ebay_api.auth import refresh_access_token
 
@@ -155,25 +156,33 @@ def build_inventory_payload(csv_row, mapping, settings):
     Transforms a single row of CSV data into the JSON structure 
     required by eBay's `inventory_item` endpoint.
     """
-    # Helper to safely extract mapped data
     def get_val(ebay_field_name, default=""):
-        col_name = mapping.get(ebay_field_name, "")
+        # The mapping dictionary keys are lowercase (e.g. "title", "pic_url") based on products_view.py
+        mapping_value = mapping.get(ebay_field_name, "")
+        
+        col_name = ""
+        # Handle dict format for custom specifics
+        if isinstance(mapping_value, dict):
+            col_name = mapping_value.get("csv_column", "")
+        else:
+            col_name = mapping_value
+            
         if col_name and col_name in csv_row and col_name != "-- Not Mapped --":
             val = csv_row[col_name]
             return str(val) if not pd.isna(val) else default
         return default
 
     # 1. Product Details
-    title = get_val("Title")
-    description = get_val("Description")
+    title = get_val("title")
+    description = get_val("description")
     
     # Image formatting
-    main_pic_url = get_val("Main Picture (PicURL)")
+    main_pic_url = get_val("pic_url")
     image_urls = []
     if main_pic_url:
         image_urls.append(main_pic_url)
         
-    gallery_raw = get_val("Gallery Pictures")
+    gallery_raw = get_val("gallery_urls")
     if gallery_raw:
         # Assuming comma separated URLs
         gallery_list = [url.strip() for url in gallery_raw.split(',') if url.strip()]
@@ -189,7 +198,7 @@ def build_inventory_payload(csv_row, mapping, settings):
             "imageUrls": image_urls,
             "aspects": {} # Custom Item specifics go here
         },
-        "condition": get_val("Condition (e.g., NEW)"),
+        "condition": get_val("condition"),
         "availability": {
             "shipToLocationAvailability": {
                 "quantity": 1 # Defaulting to 1 for MVP, can add quantity mapping later
@@ -198,11 +207,11 @@ def build_inventory_payload(csv_row, mapping, settings):
     }
     
     # Brand and MPN are required for many categories
-    brand = get_val("Brand")
+    brand = get_val("brand")
     if brand:
         payload["product"]["aspects"]["Brand"] = [brand]
         
-    mpn = get_val("MPN")
+    mpn = get_val("mpn")
     if mpn:
         payload["product"]["mpn"] = mpn
 
@@ -213,23 +222,24 @@ def build_offer_payload(sku, csv_row, mapping, settings):
     """
     Transforms row data and global settings into an offer payload.
     """
-    # Price Calculation (Applying Markup)
     def get_val(ebay_field_name, default="0"):
-        col_name = mapping.get(ebay_field_name, "")
+        mapping_value = mapping.get(ebay_field_name, "")
+        col_name = mapping_value.get("csv_column", "") if isinstance(mapping_value, dict) else mapping_value
+        
         if col_name and col_name in csv_row and col_name != "-- Not Mapped --":
             val = csv_row[col_name]
             return str(val) if not pd.isna(val) else default
         return default
         
     try:
-        base_price = float(get_val("Price"))
+        base_price = float(get_val("price"))
     except ValueError:
         base_price = 0.0
         
     markup_pct = float(settings.get("price_markup_percent", 0))
     final_price = base_price * (1 + (markup_pct / 100.0))
     
-    category_id = get_val("Category ID")
+    category_id = get_val("category_id")
 
     payload = {
         "sku": sku,
@@ -237,7 +247,7 @@ def build_offer_payload(sku, csv_row, mapping, settings):
         "format": settings.get("format", "FIXED_PRICE"),
         "availableQuantity": 1,
         "categoryId": category_id,
-        "listingDescription": get_val("Description"), # Redundant but sometimes required by Offer API
+        "listingDescription": get_val("description"), # Redundant but sometimes required by Offer API
         "listingPolicies": {
             "paymentPolicyId": settings.get("payment_profile", ""),
             "returnPolicyId": settings.get("return_profile", ""),

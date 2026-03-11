@@ -36,19 +36,20 @@ class ProductsView(ctk.CTkFrame):
         self._add_mapping_row(1, "title", "eBay Title:", "Select CSV Column for Title")
         self._add_mapping_row(2, "description", "eBay Description:", "Select CSV Column for HTML Description")
         self._add_mapping_row(3, "category_id", "eBay Category ID:", "Select CSV Column for Category ID")
-        self._add_mapping_row(4, "condition", "Condition:", "Select CSV Column for Condition (e.g., New, Used)")
+        self._add_mapping_row(4, "price", "Price:", "Select CSV Column for Base Price")
+        self._add_mapping_row(5, "condition", "Condition:", "Select CSV Column for Condition (e.g., New, Used)")
 
         # --- Section: Images ---
-        self._add_section_header("2. Image Automation", row=5)
-        self._add_mapping_row(6, "pic_url", "Main Picture (PicURL):", "Select CSV Column for Primary Image URL")
-        self._add_mapping_row(7, "gallery_urls", "Gallery Pictures:", "Select CSV Column for Additional Images (comma separated)")
+        self._add_section_header("2. Image Automation", row=6)
+        self._add_mapping_row(7, "pic_url", "Main Picture (PicURL):", "Select CSV Column for Primary Image URL")
+        self._add_mapping_row(8, "gallery_urls", "Gallery Pictures:", "Select CSV Column for Additional Images (comma separated)")
 
         # --- Section: Item Specifics ---
-        self._add_section_header("3. Item Specifics (Crucial for SEO)", row=8)
-        self._add_mapping_row(9, "brand", "Brand:", "Select CSV Column for Brand Name")
-        self._add_mapping_row(10, "mpn", "MPN (Part Number):", "Select CSV Column for MPN")
-        self._add_mapping_row(11, "custom_1", "Custom Specific 1:", "Select CSV Column", show_custom_name=True)
-        self._add_mapping_row(12, "custom_2", "Custom Specific 2:", "Select CSV Column", show_custom_name=True)
+        self._add_section_header("3. Item Specifics (Crucial for SEO)", row=9)
+        self._add_mapping_row(10, "brand", "Brand:", "Select CSV Column for Brand Name")
+        self._add_mapping_row(11, "mpn", "MPN (Part Number):", "Select CSV Column for MPN")
+        self._add_mapping_row(12, "custom_1", "Custom Specific 1:", "Select CSV Column", show_custom_name=True)
+        self._add_mapping_row(13, "custom_2", "Custom Specific 2:", "Select CSV Column", show_custom_name=True)
 
         # Action Buttons
         self.btn_frame = ctk.CTkFrame(self, fg_color="transparent")
