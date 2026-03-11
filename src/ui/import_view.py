@@ -5,30 +5,36 @@ import pandas as pd
 import threading
 from core.scraper import scrape_urls
 
+from core.config import get_logger
+
+logger = get_logger(__name__)
+
 class ImportView(ctk.CTkFrame):
     def __init__(self, master, **kwargs):
         super().__init__(master, **kwargs)
         
         self.df = None
 
-        # Title Header Frame
+        self._build_header()
+        self._build_tabs()
+        self._build_action_bar()
+        self._build_data_preview()
+
+    def _build_header(self):
         self.header_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.header_frame.grid(row=0, column=0, columnspan=2, padx=20, pady=(20, 10), sticky="ew")
         self.header_frame.grid_columnconfigure(0, weight=1)
 
-        # Title
         self.title_label = ctk.CTkLabel(self.header_frame, text="Bulk CSV Import", font=ctk.CTkFont(size=24, weight="bold"))
         self.title_label.grid(row=0, column=0, sticky="w")
         
-        # Download Template Button
         self.template_btn = ctk.CTkButton(self.header_frame, text="Download Template (CSV)", command=self.download_template, width=200, fg_color="transparent", border_width=1, text_color=("gray10", "#DCE4EE"))
         self.template_btn.grid(row=0, column=1, sticky="e")
 
-        # Instruction
         self.instr_label = ctk.CTkLabel(self, text="Upload an Excel or CSV file containing your product catalog. The required columns are typically Title, Description, Price, Image URLs, and Category ID.", wraplength=600, justify="left")
         self.instr_label.grid(row=1, column=0, columnspan=2, padx=20, pady=(0, 20), sticky="w")
 
-        # Create Tabview for different data sources
+    def _build_tabs(self):
         self.tabview = ctk.CTkTabview(self, height=150)
         self.tabview.grid(row=2, column=0, columnspan=2, padx=20, pady=10, sticky="we")
         
@@ -59,23 +65,21 @@ class ImportView(ctk.CTkFrame):
         
         self.urls_textbox = ctk.CTkTextbox(self.tab_scrape, height=80)
         self.urls_textbox.grid(row=1, column=0, padx=10, pady=(5, 10), sticky="we")
-        
-        # Status and Actions
+
+    def _build_action_bar(self):
         self.status_label = ctk.CTkLabel(self, text="Ready", text_color="gray")
         self.status_label.grid(row=3, column=0, padx=20, pady=5, sticky="w")
 
         self.load_btn = ctk.CTkButton(self, text="Load Data", command=self.load_data, fg_color="green", hover_color="darkgreen")
         self.load_btn.grid(row=3, column=1, padx=20, pady=5, sticky="e")
 
-        # Data preview (Treeview inside a frame)
+    def _build_data_preview(self):
         self.preview_frame = ctk.CTkFrame(self)
         self.preview_frame.grid(row=4, column=0, columnspan=2, padx=20, pady=20, sticky="nsew")
         
-        # Configure grid expansion
         self.grid_rowconfigure(4, weight=1)
         self.grid_columnconfigure(0, weight=1)
 
-        # Style Treeview to match dark mode better
         style = ttk.Style()
         style.theme_use("default")
         style.configure("Treeview", 
@@ -93,7 +97,6 @@ class ImportView(ctk.CTkFrame):
 
         self.tree = ttk.Treeview(self.preview_frame, selectmode="browse")
         
-        # Scrollbars
         vsb = ttk.Scrollbar(self.preview_frame, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(self.preview_frame, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
@@ -212,10 +215,12 @@ class ImportView(ctk.CTkFrame):
             # Fill NaN values for cleaner UI
             self.df = self.df.fillna("")
             
+            logger.info(f"Successfully loaded {len(self.df)} rows of data.")
             # Update UI from main thread
             self.after(0, self._render_table)
         except Exception as e:
-            self.after(0, lambda: self.status_label.configure(text=f"Error reading file: {str(e)}", text_color="red"))
+            logger.exception("Failed to read data into Pandas DataFrame.")
+            self.after(0, lambda: self.status_label.configure(text=f"Error reading file. Check logs.", text_color="red"))
             self.after(0, lambda: self.load_btn.configure(state="normal"))
 
     def _render_table(self):

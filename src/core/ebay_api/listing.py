@@ -3,9 +3,12 @@ import json
 import logging
 import pandas as pd
 import os
+import time
 import xml.etree.ElementTree as ET
-from core.config import load_config
+from core.config import load_config, get_logger
 from core.ebay_api.auth import refresh_access_token
+
+logger = get_logger(__name__)
 
 class EbayListingManager:
     """Manages interactions with eBay's Inventory API"""
@@ -193,7 +196,7 @@ class EbayListingManager:
             
             # If token expired (HTTP 200 with specific XML error, or 401 depending on gateway)
             if response.status_code == 401 or ('<ErrorCode>21917053</ErrorCode>' in response.text):
-                logging.info("Token might be expired, attempting refresh for Image Upload...")
+                logger.info("Token might be expired, attempting refresh for Image Upload...")
                 success, _ = refresh_access_token()
                 if success:
                     self.config = load_config()
@@ -237,6 +240,100 @@ class EbayListingManager:
             return False, f"Failed to parse XML response from eBay: {e}"
         except Exception as e:
             return False, f"Failed to upload image {image_path}: {e}"
+
+    def process_bulk_upload(self, df, mapping, settings, progress_callback=None):
+        """
+        Orchestrates the bulk upload process.
+        :param df: Pandas DataFrame containing product data.
+        :param mapping: Dictionary mapping eBay fields to CSV columns.
+        :param settings: Global listing settings.
+        :param progress_callback: Optional callable(current_index, total, status_text)
+        :return: (success_count, error_count)
+        """
+        success_count = 0
+        error_count = 0
+        total_rows = len(df)
+        
+        # Re-fetch latest config to ensure we have fresh tokens
+        self.config = load_config()
+        self.ebay_config = self.config.get("ebay", {})
+
+        for index, row in df.iterrows():
+            status_text = f"Processing item {index + 1} of {total_rows}..."
+            if progress_callback:
+                progress_callback(index, total_rows, status_text)
+                
+            try:
+                sku_col = mapping.get("mpn")
+                if sku_col and sku_col in row and str(row[sku_col]).strip():
+                    sku = str(row[sku_col]).strip().replace(" ", "-")
+                else:
+                    sku = f"AUTO_SKU_{int(time.time())}_{index}"
+                    
+                # Process Main Image
+                pic_col = mapping.get("pic_url")
+                if pic_col and pic_col in row:
+                    img_path = str(row[pic_col]).strip()
+                    if img_path and not img_path.startswith("http"):
+                        if progress_callback:
+                            progress_callback(index, total_rows, f"Uploading local main image: {img_path}...")
+                        success, eps_url = self.upload_image_to_eps(img_path)
+                        if success:
+                            row[pic_col] = eps_url
+                        else:
+                            logger.warning(f"Failed to upload main image {img_path}: {eps_url}")
+
+                # Process Gallery Images
+                gallery_col = mapping.get("gallery_urls")
+                if gallery_col and gallery_col in row:
+                    gallery_str = str(row[gallery_col]).strip()
+                    if gallery_str:
+                        new_urls = []
+                        for img_path in [u.strip() for u in gallery_str.split(',') if u.strip()]:
+                            if not img_path.startswith("http"):
+                                if progress_callback:
+                                    progress_callback(index, total_rows, f"Uploading gallery image: {img_path}...")
+                                success, eps_url = self.upload_image_to_eps(img_path)
+                                new_urls.append(eps_url if success else img_path)
+                            else:
+                                new_urls.append(img_path)
+                        row[gallery_col] = ",".join(new_urls)
+                        
+                if progress_callback:
+                    progress_callback(index, total_rows, status_text)
+
+                # Step 1: Inventory
+                inv_payload = build_inventory_payload(row, mapping, settings)
+                success, msg = self.create_or_replace_inventory_item(sku, inv_payload)
+                if not success:
+                    error_count += 1
+                    logger.error(f"Row {index+1} failed at Inventory step: {msg}")
+                    continue
+                    
+                # Step 2: Offer
+                offer_payload = build_offer_payload(sku, row, mapping, settings)
+                success, offer_id, msg = self.create_offer(offer_payload)
+                if not success:
+                    error_count += 1
+                    logger.error(f"Row {index+1} failed at Offer step: {msg}")
+                    continue
+                    
+                # Step 3: Publish
+                success, listing_id, msg = self.publish_offer(offer_id)
+                if success:
+                    success_count += 1
+                    logger.info(f"Row {index+1} Successfully Published! Listing ID: {listing_id}")
+                else:
+                    error_count += 1
+                    logger.error(f"Row {index+1} failed at Publish step (Created Offer {offer_id}): {msg}")
+                    
+            except Exception as e:
+                error_count += 1
+                logger.exception(f"Exception processing row {index+1}: {e}")
+                
+            time.sleep(1.0)
+            
+        return success_count, error_count
 
 def build_inventory_payload(csv_row, mapping, settings):
     """

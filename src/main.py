@@ -9,15 +9,26 @@ ctk.set_default_color_theme("blue")
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
+        self._setup_window()
+        self._init_shared_state()
+        self._build_sidebar()
+        self._build_main_content()
+        self.show_auth_frame()
 
+    def _setup_window(self):
         self.title("eBay Auto-Posting System")
         self.geometry("900x600")
-
-        # Configure grid layout
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=1)
 
-        # Create sidebar frame with widgets
+    def _init_shared_state(self):
+        self.shared_data = {
+            "df": None,        # The imported pandas DataFrame
+            "columns": []      # List of column headers from the DataFrame
+        }
+        self.frames = {}
+
+    def _build_sidebar(self):
         self.sidebar_frame = ctk.CTkFrame(self, width=200, corner_radius=0)
         self.sidebar_frame.grid(row=0, column=0, sticky="nsew")
         self.sidebar_frame.grid_rowconfigure(5, weight=1)
@@ -39,38 +50,30 @@ class App(ctk.CTk):
 
         self.appearance_mode_label = ctk.CTkLabel(self.sidebar_frame, text="Appearance Mode:", anchor="w")
         self.appearance_mode_label.grid(row=6, column=0, padx=20, pady=(10, 0))
-        self.appearance_mode_optionemenu = ctk.CTkOptionMenu(self.sidebar_frame, values=["Light", "Dark", "System"],
-                                                                       command=self.change_appearance_mode_event)
-        self.appearance_mode_optionemenu.grid(row=7, column=0, padx=20, pady=(10, 20))
-        self.appearance_mode_optionemenu.set("System")
+        
+        self.appearance_mode_menu = ctk.CTkOptionMenu(
+            self.sidebar_frame, 
+            values=["Light", "Dark", "System"],
+            command=self.change_appearance_mode_event
+        )
+        self.appearance_mode_menu.grid(row=7, column=0, padx=20, pady=(10, 20))
+        self.appearance_mode_menu.set("System")
 
-        # Main content area
+    def _build_main_content(self):
         self.main_content_frame = ctk.CTkFrame(self)
         self.main_content_frame.grid(row=0, column=1, padx=20, pady=20, sticky="nsew")
-        
-        # Application State for sharing data between views
-        self.shared_data = {
-            "df": None,        # The imported pandas DataFrame
-            "columns": []      # List of column headers from the DataFrame
-        }
 
-        # Initialize views mapping
-        self.frames = {}
-
-        # Import views here to avoid circular imports later, or define them in separate files
+        # Import views here to avoid circular dependencies
         from ui.auth_view import AuthView
         from ui.import_view import ImportView
         from ui.products_view import ProductsView
         from ui.settings_view import SettingsView
         
-        # Setup views
+        # Instantiate sub-views
         self.frames["auth"] = AuthView(self.main_content_frame)
         self.frames["import"] = ImportView(self.main_content_frame)
         self.frames["products"] = ProductsView(self.main_content_frame)
         self.frames["settings"] = SettingsView(self.main_content_frame)
-
-        # Show initial frame
-        self.show_auth_frame()
 
     def change_appearance_mode_event(self, new_appearance_mode: str):
         ctk.set_appearance_mode(new_appearance_mode)

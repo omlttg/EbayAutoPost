@@ -5,10 +5,13 @@ import os
 # Adjust import path to find core.config
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
-    from core.config import load_config, save_config
+    from core.config import load_config, save_config, get_logger
     from core.ebay_api.auth import get_oauth_url, exchange_code_for_token
+    logger = get_logger(__name__)
 except ImportError as e:
-    print(f"Warning: Could not import core module. {e}")
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.error(f"Could not import core module: {e}")
     load_config = lambda: {"ebay": {"client_id": "", "client_secret": "", "ru_name": ""}}
     save_config = lambda x: True
     get_oauth_url = lambda a, b: ""
@@ -21,24 +24,29 @@ class AuthView(ctk.CTkFrame):
     def __init__(self, master, **kwargs):
         super().__init__(master, **kwargs)
         
-        self.config = load_config()
+        self._init_layout()
+        self._build_api_keys_section()
+        self._build_oauth_section()
+        self.populate_fields()
+        
+        self.after(200, self._apply_linux_scroll_fix)
 
-        # Create scrollable frame to hold all content
+    def _init_layout(self):
+        self.config = load_config()
         self.scroll_frame = ctk.CTkScrollableFrame(self)
         self.scroll_frame.grid(row=0, column=0, sticky="nsew")
-        
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
+        self.scroll_frame.grid_columnconfigure(1, weight=1)
 
-        # Title
+    def _build_api_keys_section(self):
         self.title_label = ctk.CTkLabel(self.scroll_frame, text="eBay API Setup", font=ctk.CTkFont(size=24, weight="bold"))
         self.title_label.grid(row=0, column=0, columnspan=2, padx=20, pady=(20, 30), sticky="w")
 
-        # Instruction text
-        self.instr_label = ctk.CTkLabel(self.scroll_frame, text="Please enter your eBay Developer Application keys to authenticate and retrieve access tokens.", wraplength=500, justify="left")
+        instr_text = "Please enter your eBay Developer Application keys to authenticate and retrieve access tokens."
+        self.instr_label = ctk.CTkLabel(self.scroll_frame, text=instr_text, wraplength=500, justify="left")
         self.instr_label.grid(row=1, column=0, columnspan=2, padx=20, pady=(0, 20), sticky="w")
 
-        # Form fields
         self.client_id_label = ctk.CTkLabel(self.scroll_frame, text="App ID (Client ID):")
         self.client_id_label.grid(row=2, column=0, padx=20, pady=10, sticky="w")
         self.client_id_entry = ctk.CTkEntry(self.scroll_frame, width=400)
@@ -54,46 +62,33 @@ class AuthView(ctk.CTkFrame):
         self.runame_entry = ctk.CTkEntry(self.scroll_frame, width=400)
         self.runame_entry.grid(row=4, column=1, padx=20, pady=10, sticky="we")
 
-        # Pre-fill data
-        self.populate_fields()
-
-        # Save Button
         self.save_btn = ctk.CTkButton(self.scroll_frame, text="Save Credentials", command=self.save_credentials)
         self.save_btn.grid(row=5, column=0, columnspan=2, padx=20, pady=(10, 10))
 
-        # Status Label
         self.status_label = ctk.CTkLabel(self.scroll_frame, text="", text_color="green")
         self.status_label.grid(row=6, column=0, columnspan=2, padx=20, pady=5)
         
-        # --- OAuth Flow Section ---
+    def _build_oauth_section(self):
         self.separator = ctk.CTkFrame(self.scroll_frame, height=2, fg_color="gray30")
         self.separator.grid(row=7, column=0, columnspan=2, padx=20, pady=20, sticky="we")
 
-        self.oauth_instr = ctk.CTkLabel(self.scroll_frame, text="Step 2: Authenticate with eBay. Click the button below to open eBay in your browser, log in, and grant access. After redirecting, copy the FULL URL from your browser's address bar and paste it below.", wraplength=500, justify="left")
+        oauth_text = "Step 2: Authenticate with eBay. Click the button below to open eBay in your browser, log in, and grant access. After redirecting, copy the FULL URL from your browser's address bar and paste it below."
+        self.oauth_instr = ctk.CTkLabel(self.scroll_frame, text=oauth_text, wraplength=500, justify="left")
         self.oauth_instr.grid(row=8, column=0, columnspan=2, padx=20, pady=(0, 10), sticky="w")
         
-        # Get Auth Code Button
         self.get_code_btn = ctk.CTkButton(self.scroll_frame, text="Open eBay Login & Get Code", command=self.open_ebay_auth, fg_color="#3484F0", hover_color="#1f538d")
         self.get_code_btn.grid(row=9, column=0, columnspan=2, padx=20, pady=(0, 20))
 
-        # Auth Code/URL Input
         self.code_label = ctk.CTkLabel(self.scroll_frame, text="Paste Redirected URL:")
         self.code_label.grid(row=10, column=0, padx=20, pady=10, sticky="w")
         self.code_entry = ctk.CTkEntry(self.scroll_frame, width=400, placeholder_text="e.g. https://your-domain.com/?code=v^1.1#i^1...")
         self.code_entry.grid(row=10, column=1, padx=20, pady=10, sticky="we")
         
-        # Exchange Token Button
         self.exchange_btn = ctk.CTkButton(self.scroll_frame, text="Exchange for Secure Token", command=self.exchange_token, fg_color="green", hover_color="darkgreen")
         self.exchange_btn.grid(row=11, column=0, columnspan=2, padx=20, pady=20)
         
-        # OAuth Status Label
         self.oauth_status_label = ctk.CTkLabel(self.scroll_frame, text="", text_color="green")
         self.oauth_status_label.grid(row=12, column=0, columnspan=2, padx=20, pady=5)
-
-        # Configure columns to make entry fields stretch inside scroll frame
-        self.scroll_frame.grid_columnconfigure(1, weight=1)
-        
-        self.after(200, self._apply_linux_scroll_fix)
 
     def _bind_scroll_recursive(self, widget):
         if not hasattr(self.scroll_frame, "_parent_canvas"):
@@ -179,7 +174,9 @@ class AuthView(ctk.CTkFrame):
         
         self.exchange_btn.configure(state="normal")
         if success:
+            logger.info("OAuth token exchanged successfully.")
             self.oauth_status_label.configure(text="Success! Account is authenticated and ready to Auto-Post.", text_color="green")
             self.code_entry.delete(0, 'end')
         else:
+            logger.error(f"OAuth token exchange failed: {message}")
             self.oauth_status_label.configure(text=f"Authentication Failed: {message}", text_color="red")
