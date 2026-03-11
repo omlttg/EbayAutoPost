@@ -48,15 +48,26 @@ class App(ctk.CTk):
         self.main_content_frame = ctk.CTkFrame(self)
         self.main_content_frame.grid(row=0, column=1, padx=20, pady=20, sticky="nsew")
         
+        # Application State for sharing data between views
+        self.shared_data = {
+            "df": None,        # The imported pandas DataFrame
+            "columns": []      # List of column headers from the DataFrame
+        }
+
         # Initialize views mapping
         self.frames = {}
 
         # Import views here to avoid circular imports later, or define them in separate files
         from ui.auth_view import AuthView
+        from ui.import_view import ImportView
+        from ui.products_view import ProductsView
+        from ui.settings_view import SettingsView
         
         # Setup views
         self.frames["auth"] = AuthView(self.main_content_frame)
-        self.frames["placeholder"] = self.create_placeholder_frame()
+        self.frames["import"] = ImportView(self.main_content_frame)
+        self.frames["products"] = ProductsView(self.main_content_frame)
+        self.frames["settings"] = SettingsView(self.main_content_frame)
 
         # Show initial frame
         self.show_auth_frame()
@@ -74,23 +85,27 @@ class App(ctk.CTk):
         for frame in self.frames.values():
             frame.grid_forget()
 
-    def show_auth_frame(self):
+    def _show_frame(self, frame_name):
         self.hide_all_frames()
-        self.frames["auth"].grid(row=0, column=0, sticky="nsew")
+        self.frames[frame_name].grid(row=0, column=0, sticky="nsew")
         self.main_content_frame.grid_rowconfigure(0, weight=1)
         self.main_content_frame.grid_columnconfigure(0, weight=1)
         
+        # If showing the products frame, tell it to update its dropdowns
+        if frame_name == "products" and hasattr(self.frames["products"], "refresh_dropdowns"):
+            self.frames["products"].refresh_dropdowns()
+
+    def show_auth_frame(self):
+        self._show_frame("auth")
+        
     def show_import_frame(self):
-        self.hide_all_frames()
-        self.frames["placeholder"].grid(row=0, column=0, sticky="nsew")
+        self._show_frame("import")
         
     def show_products_frame(self):
-        self.hide_all_frames()
-        self.frames["placeholder"].grid(row=0, column=0, sticky="nsew")
+        self._show_frame("products")
         
     def show_settings_frame(self):
-        self.hide_all_frames()
-        self.frames["placeholder"].grid(row=0, column=0, sticky="nsew")
+        self._show_frame("settings")
 
 if __name__ == "__main__":
     # Add src to the path so we can resolve local imports properly
