@@ -1,0 +1,2 @@
+Action,Category,Title,Description,Condition,PicURL,Quantity,Format,StartPrice,BuyItNowPrice,Duration,Location,ShippingProfileName,ReturnProfileName,PaymentProfileName,Brand,MPN,Type
+Add,112529,Sample Product Title,<p>Sample HTML Description</p>,New,http://example.com/pic1.jpg,10,FixedPrice,19.99,,GTC,"New York, NY",Default,Default,Default,Apple,A1234,Smartphone
