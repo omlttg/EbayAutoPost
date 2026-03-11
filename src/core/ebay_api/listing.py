@@ -2,6 +2,8 @@ import requests
 import json
 import logging
 import pandas as pd
+import os
+import xml.etree.ElementTree as ET
 from core.config import load_config
 from core.ebay_api.auth import refresh_access_token
 
@@ -14,6 +16,7 @@ class EbayListingManager:
         self.listing_defaults = self.config.get("listing_defaults", {})
         # Note: Set exactly to api.sandbox.ebay.com for sandbox testing during development
         self.base_url = "https://api.ebay.com/sell/inventory/v1" 
+        self.trading_url = "https://api.ebay.com/ws/api.dll"
 
     def _get_headers(self, retry=False):
         """Constructs headers with current access token. Attempts refresh if instructed."""
@@ -150,6 +153,90 @@ class EbayListingManager:
                     error_msg += f" - Response: {e.response.text}"
             logging.error(f"Failed to publish offer {offer_id}: {error_msg}")
             return False, None, error_msg
+
+    def upload_image_to_eps(self, image_path):
+        """
+        Uploads a local image file to eBay Picture Services (EPS) using the Trading API.
+        Returns the EPS URL (e.g., https://i.ebayimg.com/...) which can be used in the Inventory API.
+        """
+        if not os.path.exists(image_path):
+            return False, f"Image not found at path: {image_path}"
+            
+        token = self.ebay_config.get("access_token")
+        if not token:
+            return False, "Not authenticated."
+            
+        # The XML Payload defining the request
+        xml_payload = f"""<?xml version="1.0" encoding="utf-8"?>
+<UploadSiteHostedPicturesRequest xmlns="urn:ebay:apis:eBLBaseComponents">
+  <Version>1199</Version>
+</UploadSiteHostedPicturesRequest>"""
+
+        headers = {
+            "X-EBAY-API-SITEID": "0", # US Site
+            "X-EBAY-API-CALL-NAME": "UploadSiteHostedPictures",
+            "X-EBAY-API-COMPATIBILITY-LEVEL": "1199",
+            "X-EBAY-API-IAF-TOKEN": token, # OAuth token injection
+        }
+        
+        try:
+            with open(image_path, "rb") as f:
+                image_data = f.read()
+                
+            # Multipart form data structure required by eBay
+            files = {
+                'XML Payload': ('', xml_payload, 'application/xml'),
+                'file': (os.path.basename(image_path), image_data, 'application/octet-stream')
+            }
+            
+            response = requests.post(self.trading_url, headers=headers, files=files)
+            
+            # If token expired (HTTP 200 with specific XML error, or 401 depending on gateway)
+            if response.status_code == 401 or ('<ErrorCode>21917053</ErrorCode>' in response.text):
+                logging.info("Token might be expired, attempting refresh for Image Upload...")
+                success, _ = refresh_access_token()
+                if success:
+                    self.config = load_config()
+                    self.ebay_config = self.config.get("ebay", {})
+                    token = self.ebay_config.get("access_token")
+                    headers["X-EBAY-API-IAF-TOKEN"] = token
+                    
+                    # Re-open file and retry
+                    with open(image_path, "rb") as f:
+                        image_data = f.read()
+                    files = {
+                        'XML Payload': ('', xml_payload, 'application/xml'),
+                        'file': (os.path.basename(image_path), image_data, 'application/octet-stream')
+                    }
+                    response = requests.post(self.trading_url, headers=headers, files=files)
+                else:
+                    return False, "Token refresh failed during image upload."
+            
+            # Parse XML response
+            if response.status_code == 200:
+                root = ET.fromstring(response.text)
+                ack = root.find('.//{urn:ebay:apis:eBLBaseComponents}Ack')
+                
+                if ack is not None and ack.text in ['Success', 'Warning']:
+                    url_node = root.find('.//{urn:ebay:apis:eBLBaseComponents}SiteHostedPictureDetails/{urn:ebay:apis:eBLBaseComponents}FullURL')
+                    if url_node is not None and url_node.text:
+                        return True, url_node.text
+                
+                # If we get here, it wasn't a success. Extract error message.
+                error_msgs = []
+                for error in root.findall('.//{urn:ebay:apis:eBLBaseComponents}Errors'):
+                    msg = error.find('{urn:ebay:apis:eBLBaseComponents}LongMessage')
+                    if msg is not None:
+                        error_msgs.append(msg.text)
+                
+                return False, f"eBay API Error: {' | '.join(error_msgs) if error_msgs else 'Unknown XML Error'}"
+
+            response.raise_for_status()
+            
+        except ET.ParseError as e:
+            return False, f"Failed to parse XML response from eBay: {e}"
+        except Exception as e:
+            return False, f"Failed to upload image {image_path}: {e}"
 
 def build_inventory_payload(csv_row, mapping, settings):
     """

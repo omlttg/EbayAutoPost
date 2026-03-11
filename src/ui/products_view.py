@@ -222,7 +222,37 @@ class ProductsView(ctk.CTkFrame):
                     sku = str(row[sku_col]).strip().replace(" ", "-")
                 else:
                     sku = f"AUTO_SKU_{int(time.time())}_{index}"
-                
+                    
+                # --- PRE-PROCESSING: LOCAL IMAGE UPLOADS ---
+                # Check Main Image
+                pic_col = mapping.get("pic_url")
+                if pic_col and pic_col in row:
+                    img_path = str(row[pic_col]).strip()
+                    if img_path and not img_path.startswith("http"):
+                        self.after(0, self.progress_label.configure, {"text": f"Uploading local image: {img_path}...", "text_color": "blue"})
+                        success, eps_url = api_manager.upload_image_to_eps(img_path)
+                        if success:
+                            row[pic_col] = eps_url
+                        else:
+                            print(f"Warning: Failed to upload main image {img_path}: {eps_url}")
+
+                # Check Gallery Images
+                gallery_col = mapping.get("gallery_urls")
+                if gallery_col and gallery_col in row:
+                    gallery_str = str(row[gallery_col]).strip()
+                    if gallery_str:
+                        new_urls = []
+                        for img_path in [u.strip() for u in gallery_str.split(',') if u.strip()]:
+                            if not img_path.startswith("http"):
+                                self.after(0, self.progress_label.configure, {"text": f"Uploading gallery image: {img_path}...", "text_color": "blue"})
+                                success, eps_url = api_manager.upload_image_to_eps(img_path)
+                                new_urls.append(eps_url if success else img_path)
+                            else:
+                                new_urls.append(img_path)
+                        row[gallery_col] = ",".join(new_urls)
+                        
+                self.after(0, self.progress_label.configure, {"text": status_text, "text_color": "blue"})
+
                 # Step 1: Create Inventory Item payload and push
                 inv_payload = build_inventory_payload(row, mapping, settings)
                 success, msg = api_manager.create_or_replace_inventory_item(sku, inv_payload)
