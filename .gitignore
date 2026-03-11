@@ -1,0 +1,24 @@
+# Virtual environments
+venv/
+env/
+ENV/
+.env
+
+# Python specific
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Setup config
+config.json
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS specific
+.DS_Store
+Thumbs.db
