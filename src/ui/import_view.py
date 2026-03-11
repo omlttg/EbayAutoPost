@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 import pandas as pd
 import threading
+from core.scraper import scrape_urls
 
 class ImportView(ctk.CTkFrame):
     def __init__(self, master, **kwargs):
@@ -28,11 +29,12 @@ class ImportView(ctk.CTkFrame):
         self.instr_label.grid(row=1, column=0, columnspan=2, padx=20, pady=(0, 20), sticky="w")
 
         # Create Tabview for different data sources
-        self.tabview = ctk.CTkTabview(self, height=100)
+        self.tabview = ctk.CTkTabview(self, height=150)
         self.tabview.grid(row=2, column=0, columnspan=2, padx=20, pady=10, sticky="we")
         
         self.tab_local = self.tabview.add("Upload Local File")
         self.tab_url = self.tabview.add("Google Sheets URL")
+        self.tab_scrape = self.tabview.add("Scrape Web URLs")
         
         # --- Tab 1: Local File ---
         self.tab_local.grid_columnconfigure(0, weight=1)
@@ -48,6 +50,15 @@ class ImportView(ctk.CTkFrame):
         self.url_var = ctk.StringVar(value="")
         self.url_entry = ctk.CTkEntry(self.tab_url, textvariable=self.url_var, placeholder_text="Paste public Google Sheets URL here...")
         self.url_entry.grid(row=0, column=0, padx=(10, 5), pady=10, sticky="we")
+        
+        # --- Tab 3: Web Scraping ---
+        self.tab_scrape.grid_columnconfigure(0, weight=1)
+        self.tab_scrape.grid_rowconfigure(1, weight=1)
+        self.scrape_instr = ctk.CTkLabel(self.tab_scrape, text="Paste product URLs to scrape (one URL per line):", text_color="gray")
+        self.scrape_instr.grid(row=0, column=0, padx=10, pady=(5, 0), sticky="w")
+        
+        self.urls_textbox = ctk.CTkTextbox(self.tab_scrape, height=80)
+        self.urls_textbox.grid(row=1, column=0, padx=10, pady=(5, 10), sticky="we")
         
         # Status and Actions
         self.status_label = ctk.CTkLabel(self, text="Ready", text_color="gray")
@@ -153,30 +164,42 @@ class ImportView(ctk.CTkFrame):
         active_tab = self.tabview.get()
         source = None
         is_url = False
+        is_scrape = False
         
         if active_tab == "Upload Local File":
             source = self.file_path_var.get()
             if not source or source == "No file selected...":
                 self.status_label.configure(text="Please select a file first.", text_color="red")
                 return
-        else:
+        elif active_tab == "Google Sheets URL":
             source = self.url_var.get().strip()
             if not source:
                 self.status_label.configure(text="Please enter a valid Google Sheets URL.", text_color="red")
                 return
             is_url = True
+        elif active_tab == "Scrape Web URLs":
+            source = self.urls_textbox.get("1.0", "end-1c").strip()
+            if not source:
+                self.status_label.configure(text="Please enter at least one URL to scrape.", text_color="red")
+                return
+            is_scrape = True
 
         self.load_btn.configure(state="disabled")
-        self.status_label.configure(text=f"Loading data from {'URL' if is_url else 'file'}...", text_color="orange")
+        status_msg = "Loading data..."
+        if is_scrape: status_msg = "Scraping websites... this may take a moment."
+        self.status_label.configure(text=status_msg, text_color="orange")
         self.tree.delete(*self.tree.get_children())
         self.tree["columns"] = ()
 
         # Run loading in separate thread to prevent UI freezing
-        threading.Thread(target=self._read_data_thread, args=(source, is_url), daemon=True).start()
+        threading.Thread(target=self._read_data_thread, args=(source, is_url, is_scrape), daemon=True).start()
 
-    def _read_data_thread(self, source, is_url):
+    def _read_data_thread(self, source, is_url, is_scrape):
         try:
-            if is_url:
+            if is_scrape:
+                urls = [u for u in source.split('\n') if u.strip()]
+                self.df = scrape_urls(urls)
+            elif is_url:
                 export_url = self._convert_gdrive_url(source)
                 self.df = pd.read_csv(export_url)
             else:
