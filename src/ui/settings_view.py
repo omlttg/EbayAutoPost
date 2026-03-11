@@ -72,13 +72,26 @@ class SettingsView(ctk.CTkFrame):
 
         # Action Buttons
         self.btn_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.btn_frame.grid(row=3, column=0, columnspan=2, padx=20, pady=20, sticky="e")
+        self.btn_frame.grid(row=3, column=0, columnspan=2, padx=20, pady=20, sticky="ew")
         
         self.status_label = ctk.CTkLabel(self.btn_frame, text="", text_color="green")
-        self.status_label.pack(side="left", padx=20)
+        self.status_label.pack(side="left", padx=20, fill="x", expand=True)
 
-        self.save_btn = ctk.CTkButton(self.btn_frame, text="Save Global Settings", command=self.save_settings, fg_color="green", hover_color="darkgreen")
+        self.save_btn = ctk.CTkButton(self.btn_frame, text="Save Global Settings", command=self.save_settings, fg_color="green", hover_color="darkgreen", width=150)
         self.save_btn.pack(side="right", padx=10)
+
+        self.after(200, self._apply_linux_scroll_fix)
+
+    def _bind_scroll_recursive(self, widget):
+        if not hasattr(self.scroll_frame, "_parent_canvas"):
+            return
+        widget.bind("<Button-4>", lambda e: self.scroll_frame._parent_canvas.yview_scroll(-1, "units"), add="+")
+        widget.bind("<Button-5>", lambda e: self.scroll_frame._parent_canvas.yview_scroll(1, "units"), add="+")
+        for child in widget.winfo_children():
+            self._bind_scroll_recursive(child)
+
+    def _apply_linux_scroll_fix(self):
+        self._bind_scroll_recursive(self.scroll_frame)
 
     def _add_header(self, text, row):
         header = ctk.CTkLabel(self.scroll_frame, text=text, font=ctk.CTkFont(size=16, weight="bold"), text_color="#3484F0")
