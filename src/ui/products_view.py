@@ -1,8 +1,14 @@
 import customtkinter as ctk
+import time
+import threading
+from core.config import load_config, save_config
+from core.ebay_api.listing import EbayListingManager, build_inventory_payload, build_offer_payload
 
 class ProductsView(ctk.CTkFrame):
     def __init__(self, master, **kwargs):
         super().__init__(master, **kwargs)
+
+        self.config = load_config()
 
         # Title
         self.title_label = ctk.CTkLabel(self, text="Category & Item Specifics Mapping", font=ctk.CTkFont(size=24, weight="bold"))
@@ -53,6 +59,20 @@ class ProductsView(ctk.CTkFrame):
         
         self.save_btn = ctk.CTkButton(self.btn_frame, text="Save Mapping Configuration", command=self.save_mapping, fg_color="green", hover_color="darkgreen")
         self.save_btn.pack(side="right", padx=10)
+
+        # --- Bulk Posting Engine ---
+        self.engine_frame = ctk.CTkFrame(self)
+        self.engine_frame.grid(row=4, column=0, columnspan=2, padx=20, pady=20, sticky="we")
+        
+        self.progress_label = ctk.CTkLabel(self.engine_frame, text="Ready to upload.", text_color="gray")
+        self.progress_label.pack(side="top", pady=(10, 5))
+        
+        self.progress_bar = ctk.CTkProgressBar(self.engine_frame, width=500)
+        self.progress_bar.pack(side="top", pady=5)
+        self.progress_bar.set(0)
+        
+        self.start_btn = ctk.CTkButton(self.engine_frame, text="Start Auto-Posting", command=self.start_upload, font=ctk.CTkFont(weight="bold"), fg_color="#E03131", hover_color="#C92A2A")
+        self.start_btn.pack(side="top", pady=10)
         
         self.reload_btn = ctk.CTkButton(self.btn_frame, text="Reload Columns from CSV", command=self.refresh_dropdowns)
         self.reload_btn.pack(side="right", padx=10)
@@ -138,9 +158,111 @@ class ProductsView(ctk.CTkFrame):
                 else:
                     mapping_result[key] = val
                 
+        self.config["mapping"] = mapping_result
+        save_config(self.config)
+        
         # To do in later steps: actually save to a config file/db
         import pprint
         print("Saved Mapping config:")
         pprint.pprint(mapping_result)
         
         self.status_label.configure(text="Mapping saved successfully!", text_color="green")
+
+    def start_upload(self):
+        """Validates configuration and starts the background upload thread."""
+        app = self.master.master
+        if not hasattr(app, "shared_data") or app.shared_data.get("df") is None:
+            self.status_label.configure(text="Error: No data loaded. Please import CSV.", text_color="red")
+            return
+            
+        mapping = self.config.get("mapping", {})
+        if not mapping:
+            self.status_label.configure(text="Error: Please map columns and save configuration.", text_color="red")
+            return
+            
+        settings = self.config.get("listing_defaults", {})
+        if not settings:
+            self.status_label.configure(text="Error: Please configure default settings first.", text_color="red")
+            return
+
+        # Disable buttons and reset progress
+        self.start_btn.configure(state="disabled")
+        self.save_btn.configure(state="disabled")
+        self.progress_bar.set(0)
+        self.progress_label.configure(text="Initializing upload engine...", text_color="blue")
+        
+        df = app.shared_data["df"]
+        total_rows = len(df)
+        
+        # Start background thread to prevent UI freezing
+        thread = threading.Thread(target=self._upload_thread, args=(df, total_rows, mapping, settings), daemon=True)
+        thread.start()
+
+    def _upload_thread(self, df, total_rows, mapping, settings):
+        """The actual upload worker thread that posts to eBay."""
+        api_manager = EbayListingManager()
+        success_count = 0
+        error_count = 0
+        
+        # Re-fetch latest configurations
+        self.config = load_config()
+        
+        for index, row in df.iterrows():
+            # Update progress UI safely
+            pct = (index + 1) / total_rows
+            status_text = f"Processing item {index + 1} of {total_rows}..."
+            self.after(0, self.progress_bar.set, pct)
+            self.after(0, self.progress_label.configure, {"text": status_text, "text_color": "blue"})
+            
+            try:
+                # Need consistent SKU per product. Fallback to index if MPN isn't mapped
+                sku_col = mapping.get("mpn")
+                if sku_col and sku_col in row and str(row[sku_col]).strip():
+                    sku = str(row[sku_col]).strip().replace(" ", "-")
+                else:
+                    sku = f"AUTO_SKU_{int(time.time())}_{index}"
+                
+                # Step 1: Create Inventory Item payload and push
+                inv_payload = build_inventory_payload(row, mapping, settings)
+                success, msg = api_manager.create_or_replace_inventory_item(sku, inv_payload)
+                
+                if not success:
+                    error_count += 1
+                    print(f"Row {index+1} failed at Inventory step: {msg}")
+                    continue
+                    
+                # Step 2: Create Offer Payload and push
+                offer_payload = build_offer_payload(sku, row, mapping, settings)
+                success, offer_id, msg = api_manager.create_offer(offer_payload)
+                
+                if not success:
+                    error_count += 1
+                    print(f"Row {index+1} failed at Offer step: {msg}")
+                    continue
+                    
+                # Step 3: Publish Offer
+                success, listing_id, msg = api_manager.publish_offer(offer_id)
+                
+                if success:
+                    success_count += 1
+                    print(f"Row {index+1} Successfully Published! Listing ID: {listing_id}")
+                else:
+                    error_count += 1
+                    print(f"Row {index+1} failed at Publish step (Created Offer {offer_id}): {msg}")
+                    
+            except Exception as e:
+                error_count += 1
+                import traceback
+                print(f"Exception processing row {index+1}: {e}")
+                traceback.print_exc()
+                
+            # Rate limiting safety delay (eBay guidelines recommend delaying bulk calls, e.g. 500ms)
+            time.sleep(1.0)
+            
+        # Complete
+        final_text = f"Upload Complete! Success: {success_count}, Errors: {error_count}. Check console for details."
+        color = "green" if error_count == 0 else "orange"
+        
+        self.after(0, self.progress_label.configure, {"text": final_text, "text_color": color})
+        self.after(0, self.start_btn.configure, {"state": "normal"})
+        self.after(0, self.save_btn.configure, {"state": "normal"})
