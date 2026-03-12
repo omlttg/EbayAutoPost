@@ -40,7 +40,7 @@ We provide bootstrap scripts to automate the environment setup for you.
 ### ⌨️ Manual: Terminal Setup
 | Step | Windows (CMD/PowerShell) | Linux / macOS |
 | :--- | :--- | :--- |
-| **1. Clone** | `git clone https://github.com/...` | `git clone https://github.com/...` |
+| **1. Clone** | `git clone https://github.com/omlttg/EbayAutoPost.git` | `git clone https://github.com/omlttg/EbayAutoPost.git` |
 | **2. Venv** | `python -m venv venv` | `python3 -m venv venv` |
 | **3. Activate** | `.\venv\Scripts\activate` | `source venv/bin/activate` |
 | **4. Install** | `pip install -r requirements.txt` | `pip install -r requirements.txt` |
