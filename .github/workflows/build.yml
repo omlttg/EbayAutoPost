@@ -21,7 +21,7 @@ jobs:
           - os: windows-latest
             artifact_name: dist/EbayAutoPost.exe
             asset_name: EbayAutoPost-Windows.exe
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             artifact_name: dist/EbayAutoPost
             asset_name: EbayAutoPost-Linux
           - os: macos-latest
