@@ -83,7 +83,6 @@ We provide bootstrap scripts to automate the environment setup for you.
 ## ☎️ Support & Customization
 Need a custom feature? Having trouble setting up?
 *   **WhatsApp**: [+84 85 338 8828](https://wa.me/84853388828)
-*   **Website**: [YourWebsite.com](https://yourwebsite.com)
 
 ## 📄 License
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
