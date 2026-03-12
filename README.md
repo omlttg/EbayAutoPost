@@ -8,13 +8,13 @@ A professional, high-performance Desktop application designed to automate the eB
 The easiest way to use the app without installing Python or using the command line.
 
 ### 🖼️ Windows Users
-1.  Go to the **[Releases](https://github.com/your-repo/EbayAutoPost/releases)** page.
+1.  Go to the **[Releases](https://github.com/omlttg/EbayAutoPost/releases)** page.
 2.  Download the latest `EbayAutoPost-Windows.zip`.
 3.  **Extract the ZIP** to a folder of your choice.
 4.  Double-click **`EbayAutoPost.exe`** to start.
 
 ### 🐧 Linux & 🍎 macOS Users
-1.  Go to the **[Releases](https://github.com/your-repo/EbayAutoPost/releases)** page.
+1.  Go to the **[Releases](https://github.com/omlttg/EbayAutoPost/releases)** page.
 2.  Download the latest `EbayAutoPost-Linux` or `EbayAutoPost-macOS` binary.
 3.  Make it executable: Open terminal in the folder and run `chmod +x EbayAutoPost-Linux` (or macOS).
 4.  Run it: `./EbayAutoPost-Linux`.
