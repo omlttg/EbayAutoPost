@@ -5,6 +5,7 @@ import pandas as pd
 import os
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from core.config import load_config, get_logger
 from core.ebay_api.auth import refresh_access_token
 
@@ -20,6 +21,7 @@ class EbayListingManager:
         # Note: Set exactly to api.sandbox.ebay.com for sandbox testing during development
         self.base_url = "https://api.ebay.com/sell/inventory/v1" 
         self.trading_url = "https://api.ebay.com/ws/api.dll"
+        self.session = requests.Session()
 
     def _get_headers(self, retry=False):
         """Constructs headers with current access token. Attempts refresh if instructed."""
@@ -57,14 +59,14 @@ class EbayListingManager:
             
         try:
             # First attempt
-            response = requests.put(url, headers=headers, json=product_data)
+            response = self.session.put(url, headers=headers, json=product_data)
             
             # If token expired (401), try refreshing once and retry
             if response.status_code == 401:
                 logging.info("Token expired, attempting refresh...")
                 headers = self._get_headers(retry=True)
                 if headers:
-                    response = requests.put(url, headers=headers, json=product_data)
+                    response = self.session.put(url, headers=headers, json=product_data)
                 else:
                     return False, "Token refresh failed."
             
@@ -97,12 +99,12 @@ class EbayListingManager:
             return False, None, "Not authenticated."
             
         try:
-            response = requests.post(url, headers=headers, json=offer_data)
+            response = self.session.post(url, headers=headers, json=offer_data)
             
             if response.status_code == 401:
                 headers = self._get_headers(retry=True)
                 if headers:
-                    response = requests.post(url, headers=headers, json=offer_data)
+                    response = self.session.post(url, headers=headers, json=offer_data)
                     
             if response.status_code in [200, 201]:
                 result = response.json()
@@ -133,12 +135,12 @@ class EbayListingManager:
             return False, None, "Not authenticated."
             
         try:
-            response = requests.post(url, headers=headers)
+            response = self.session.post(url, headers=headers)
             
             if response.status_code == 401:
                 headers = self._get_headers(retry=True)
                 if headers:
-                    response = requests.post(url, headers=headers)
+                    response = self.session.post(url, headers=headers)
                     
             if response.status_code == 200:
                 result = response.json()
@@ -192,7 +194,7 @@ class EbayListingManager:
                 'file': (os.path.basename(image_path), image_data, 'application/octet-stream')
             }
             
-            response = requests.post(self.trading_url, headers=headers, files=files)
+            response = self.session.post(self.trading_url, headers=headers, files=files)
             
             # If token expired (HTTP 200 with specific XML error, or 401 depending on gateway)
             if response.status_code == 401 or ('<ErrorCode>21917053</ErrorCode>' in response.text):
@@ -211,7 +213,7 @@ class EbayListingManager:
                         'XML Payload': ('', xml_payload, 'application/xml'),
                         'file': (os.path.basename(image_path), image_data, 'application/octet-stream')
                     }
-                    response = requests.post(self.trading_url, headers=headers, files=files)
+                    response = self.session.post(self.trading_url, headers=headers, files=files)
                 else:
                     return False, "Token refresh failed during image upload."
             
@@ -283,21 +285,31 @@ class EbayListingManager:
                         else:
                             logger.warning(f"Failed to upload main image {img_path}: {eps_url}")
 
-                # Process Gallery Images
+                # Process Gallery Images in Parallel
                 gallery_col = mapping.get("gallery_urls")
                 if gallery_col and gallery_col in row:
                     gallery_str = str(row[gallery_col]).strip()
                     if gallery_str:
-                        new_urls = []
-                        for img_path in [u.strip() for u in gallery_str.split(',') if u.strip()]:
-                            if not img_path.startswith("http"):
-                                if progress_callback:
-                                    progress_callback(index, total_rows, f"Uploading gallery image: {img_path}...")
-                                success, eps_url = self.upload_image_to_eps(img_path)
-                                new_urls.append(eps_url if success else img_path)
-                            else:
-                                new_urls.append(img_path)
-                        row[gallery_col] = ",".join(new_urls)
+                        paths_to_upload = [u.strip() for u in gallery_str.split(',') if u.strip()]
+                        new_urls = [None] * len(paths_to_upload)
+                        
+                        # Upload local files in parallel
+                        with ThreadPoolExecutor(max_workers=5) as executor:
+                            future_to_idx = {}
+                            for i, img_path in enumerate(paths_to_upload):
+                                if not img_path.startswith("http"):
+                                    future_to_idx[executor.submit(self.upload_image_to_eps, img_path)] = i
+                                else:
+                                    new_urls[i] = img_path
+                            
+                            for future in as_completed(future_to_idx):
+                                idx = future_to_idx[future]
+                                success, eps_url = future.result()
+                                new_urls[idx] = eps_url if success else paths_to_upload[idx]
+                                if not success:
+                                    logger.warning(f"Failed gallery upload: {eps_url}")
+
+                        row[gallery_col] = ",".join([u for u in new_urls if u])
                         
                 if progress_callback:
                     progress_callback(index, total_rows, status_text)
@@ -334,6 +346,55 @@ class EbayListingManager:
             time.sleep(1.0)
             
         return success_count, error_count
+
+def validate_listings(df, mapping, settings):
+    """
+    Performs pre-flight validation on the product data.
+    Returns a list of error dictionaries: [{"row": index, "field": name, "message": msg}]
+    """
+    errors = []
+    for index, row in df.iterrows():
+        # 1. Title Check
+        title_col = mapping.get("title")
+        if title_col and title_col in row:
+            title = str(row[title_col]).strip()
+            if not title:
+                errors.append({"row": index + 1, "field": "Title", "message": "Title is empty."})
+            elif len(title) > 80:
+                errors.append({"row": index + 1, "field": "Title", "message": f"Title too long ({len(title)}/80)."})
+        else:
+            errors.append({"row": index + 1, "field": "Title", "message": "Title column not mapped."})
+
+        # 2. Price Check
+        price_col = mapping.get("price")
+        if price_col and price_col in row:
+            try:
+                price_val = float(str(row[price_col]).strip().replace('$', '').replace(',', ''))
+                if price_val <= 0:
+                    errors.append({"row": index + 1, "field": "Price", "message": "Price must be greater than 0."})
+            except ValueError:
+                errors.append({"row": index + 1, "field": "Price", "message": "Invalid price format."})
+        else:
+            errors.append({"row": index + 1, "field": "Price", "message": "Price column not mapped."})
+
+        # 3. Category Check
+        cat_col = mapping.get("category_id")
+        if not cat_col or cat_col not in row or not str(row[cat_col]).strip():
+            errors.append({"row": index + 1, "field": "Category", "message": "Category ID is missing or not mapped."})
+
+        # 4. Image Check
+        pic_col = mapping.get("pic_url")
+        if pic_col and pic_col in row:
+            img_path = str(row[pic_col]).strip()
+            if not img_path:
+                errors.append({"row": index + 1, "field": "Image", "message": "Main Picture URL is empty."})
+            elif not img_path.startswith("http"):
+                if not os.path.exists(img_path):
+                    errors.append({"row": index + 1, "field": "Image", "message": f"Local image not found: {img_path}"})
+        else:
+            errors.append({"row": index + 1, "field": "Image", "message": "Main Picture column not mapped."})
+
+    return errors
 
 def build_inventory_payload(csv_row, mapping, settings):
     """

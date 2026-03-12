@@ -123,35 +123,43 @@ class GenericEcommerceScraper(BaseScraper):
                 if match:
                     product_data['Price'] = match.group(1)
 
-def scrape_urls(urls):
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+def scrape_urls(urls, max_workers=5):
     """
-    Takes a list of URLs, scrapes them, and returns a Pandas DataFrame.
+    Takes a list of URLs, scrapes them in parallel using multi-threading,
+    and returns a Pandas DataFrame.
     """
     results = []
-    for url in urls:
+    
+    def _scrape_single(url):
         url = url.strip()
         if not url:
-            continue
+            return None
             
         logger.info(f"Scraping URL: {url}")
-        
-        # Currently defaults to Generic scraper. 
-        # In a real app, you'd route to specific scrapers (e.g., if "amazon.com" in url: scraper = AmazonScraper(url))
         scraper = GenericEcommerceScraper(url)
         html = scraper.fetch_page()
         
         if html:
-            data = scraper.parse(html)
-            results.append(data)
+            return scraper.parse(html)
         else:
-            # Append empty/failed row so the user knows this URL failed
-            results.append({
+            return {
                 "URL": url,
                 "Title": "[FAILED TO SCRAPE]",
                 "Description": "",
                 "Price": "0",
                 "Main Picture (PicURL)": "",
                 "Brand": ""
-            })
+            }
+
+    # Parallel execution
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_url = {executor.submit(_scrape_single, url): url for url in urls if url.strip()}
+        
+        for future in as_completed(future_to_url):
+            data = future.result()
+            if data:
+                results.append(data)
             
     return pd.DataFrame(results)

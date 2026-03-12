@@ -2,7 +2,8 @@ import customtkinter as ctk
 import time
 import threading
 from core.config import load_config, save_config, get_logger
-from core.ebay_api.listing import EbayListingManager
+from core.ebay_api.listing import EbayListingManager, validate_listings
+from tkinter import messagebox
 
 logger = get_logger(__name__)
 
@@ -68,6 +69,9 @@ class ProductsView(ctk.CTkFrame):
         
         self.save_btn = ctk.CTkButton(self.btn_frame, text="Save Mapping", command=self.save_mapping, fg_color="green", hover_color="darkgreen", width=120)
         self.save_btn.pack(side="right", padx=10)
+        
+        self.validate_btn = ctk.CTkButton(self.btn_frame, text="Validate Data", command=self.run_validation, fg_color="#F08C00", hover_color="#E67700", width=120)
+        self.validate_btn.pack(side="right", padx=10)
         
         self.reload_btn = ctk.CTkButton(self.btn_frame, text="Reload Columns", command=self.refresh_dropdowns, width=130)
         self.reload_btn.pack(side="right", padx=10)
@@ -188,8 +192,45 @@ class ProductsView(ctk.CTkFrame):
         
         self.status_label.configure(text="Mapping saved successfully!", text_color="green")
 
+    def run_validation(self, silent_success=False):
+        """Checks for common data errors before posting."""
+        app = self.master.master
+        if not hasattr(app, "shared_data") or app.shared_data.get("df") is None:
+            messagebox.showerror("Error", "No data loaded. Please import CSV first.")
+            return False
+            
+        mapping = self.config.get("mapping", {})
+        if not mapping:
+            messagebox.showerror("Error", "Please map columns and save configuration first.")
+            return False
+            
+        settings = self.config.get("listing_defaults", {})
+        
+        df = app.shared_data["df"]
+        errors = validate_listings(df, mapping, settings)
+        
+        if errors:
+            error_msg = "Found the following issues in your data:\n\n"
+            # Show first 10 errors to avoid huge dialog
+            for err in errors[:10]:
+                error_msg += f"- Row {err['row']} ({err['field']}): {err['message']}\n"
+            
+            if len(errors) > 10:
+                error_msg += f"\n...and {len(errors) - 10} more errors."
+            
+            error_msg += "\n\nDo you want to proceed with uploading anyway?"
+            return messagebox.askyesno("Data Validation Issues", error_msg)
+        
+        if not silent_success:
+            messagebox.showinfo("Success", "Validation Passed! Your data looks ready for eBay.")
+        return True
+
     def start_upload(self):
         """Validates configuration and starts the background upload thread."""
+        # Pre-flight check
+        if not self.run_validation(silent_success=True):
+            return
+
         app = self.master.master
         if not hasattr(app, "shared_data") or app.shared_data.get("df") is None:
             self.status_label.configure(text="Error: No data loaded. Please import CSV.", text_color="red")

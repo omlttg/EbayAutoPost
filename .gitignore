@@ -22,3 +22,8 @@ config.json
 # OS specific
 .DS_Store
 Thumbs.db
+
+# PyInstaller
+build/
+dist/
+*.spec
