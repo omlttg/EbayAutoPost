@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-13]
+        os: [windows-latest, ubuntu-latest, macos-latest]
         include:
           - os: windows-latest
             artifact_name: dist/EbayAutoPost.exe
@@ -24,7 +24,7 @@ jobs:
           - os: ubuntu-latest
             artifact_name: dist/EbayAutoPost
             asset_name: EbayAutoPost-Linux
-          - os: macos-13
+          - os: macos-latest
             artifact_name: dist/EbayAutoPost
             asset_name: EbayAutoPost-macOS
 
